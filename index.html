@@ -121,6 +121,19 @@ h2{margin:0 0 10px;font-size:24px;font-weight:700;letter-spacing:.05em;backgroun
 .ver{margin-top:16px;font-size:11px;color:#5d6c9e;letter-spacing:.1em}
 @media (max-height:640px){.l1{font-size:60px}.l2{font-size:44px}.tag{margin-bottom:12px}}
 .node.bossn{width:62px;height:62px;margin:-31px 0 0 -31px;border-color:#ff6bb5;box-shadow:0 0 16px rgba(255,107,181,.65),0 4px 0 rgba(0,0,0,.35)}
+.tb{position:relative}
+.tb .dot{position:absolute;top:5px;right:9px;width:11px;height:11px;border-radius:50%;background:#ff4d6d;box-shadow:0 0 8px #ff4d6d;animation:gl 1.2s infinite}
+.row.ach{align-items:center}.row.ach.lock{opacity:.6}.row.ach.done{border-color:var(--gold);background:linear-gradient(#1c2250,#0f1535)}
+.aic{font-size:26px;width:36px;text-align:center;flex:none}
+.pbar{height:6px;background:#1b2552;border-radius:3px;margin-top:6px;overflow:hidden}
+.pbar i{display:block;height:100%;background:linear-gradient(90deg,var(--cy),var(--mg));border-radius:3px}
+.rw{font-size:12px;font-weight:700;color:var(--gold);flex:none;text-align:right;min-width:48px}
+#achp{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top));transform:translate(-50%,-160%);z-index:80;display:flex;gap:10px;align-items:center;background:linear-gradient(#2a1f55,#141033);border:1px solid var(--gold);border-radius:16px;padding:9px 18px 9px 12px;box-shadow:0 0 26px rgba(255,229,61,.45);transition:transform .35s cubic-bezier(.2,1.4,.4,1);pointer-events:none;min-width:230px}
+#achp.show{transform:translate(-50%,0)}
+#achp i{font-style:normal;font-size:32px}
+#achp small{display:block;font-size:9px;letter-spacing:.18em;color:var(--gold);font-weight:600}
+#achp b{display:block;font-size:15px}
+#achp span{font-size:12px;color:var(--gold);font-weight:600}
 .how.story{text-align:center;font-size:15px;line-height:1.45;margin:8px 0 14px}
 </style>
 </head>
@@ -147,11 +160,13 @@ h2{margin:0 0 10px;font-size:24px;font-weight:700;letter-spacing:.05em;backgroun
 <div id="title"><canvas id="tcv"></canvas><div class="tin" id="tin"></div></div>
 <div id="ov"></div>
 <div id="toast"></div>
+<div id="achp"></div>
 <script>
 (()=>{
 "use strict";
 const W=360, COLS=8, CW=W/COLS, TOPY=10, MAXGRID=14, BASE_SPEED=520;
-const LPR=20, NREALMS=50, MAXLEVEL=NREALMS*LPR, BALLCAP=40, MAXBALLS=60;
+const LPR=20, NREALMS=50, MAXLEVEL=NREALMS*LPR, BASECAP=24, BONUSCAP=10, MAXBALLS=BASECAP+BONUSCAP, SHOPBALLS=5;
+const ballsFor=l=>l<=8?l:Math.min(BASECAP,8+Math.floor((l-8)*0.7));
 const FONT="Fredoka,system-ui,sans-serif";
 const $=id=>document.getElementById(id);
 const cv=$('cv'), ctx=cv.getContext('2d');
@@ -165,9 +180,9 @@ const BALLS=[
  {name:'Swift',color:'#22e5ff',desc:'Much faster, so it lands more hits.',speed:1.4,r:6.5,dmg:1},
  {name:'Heavy',color:'#ff3df0',desc:'Big and powerful. Hits for double.',speed:.9,r:9.5,dmg:2},
  {name:'Spark',color:'#ffe53d',desc:'Every hit zaps a neighboring cube too.',speed:1.05,r:7,dmg:1,trait:'spark'},
- {name:'Blaster',color:'#ff8a2b',desc:'Every 5th hit blasts all 8 cubes around it.',speed:1,r:7.5,dmg:1,trait:'blast'},
- {name:'Piercer',color:'#4dff88',desc:'Drills straight through its first 3 cubes.',speed:1.1,r:6.5,dmg:1,trait:'pierce'},
- {name:'Splitter',color:'#b66bff',desc:'Splits into two on its first hit.',speed:1,r:7,dmg:1,trait:'split'}
+ {name:'Blaster',color:'#ff8a2b',desc:'Every 6th hit blasts all 8 cubes around it.',speed:1,r:7.5,dmg:1,trait:'blast'},
+ {name:'Piercer',color:'#4dff88',desc:'Drills straight through its first 2 cubes.',speed:1.1,r:6.5,dmg:1,trait:'pierce'},
+ {name:'Splitter',color:'#b66bff',desc:'Splits on its first hit. The twin hits for half.',speed:1,r:7,dmg:1,trait:'split'}
 ];
 const typeIdx=l=>(l-1)%BALLS.length;
 const HAND=[
@@ -239,23 +254,28 @@ const PATS=[
 // ================= STATE =================
 let H=640, scale=1, dpr=1, MAXR=10, launchY=618;
 let state='title';
+const STATS0=()=>({smashed:0,fired:0,earned:0,bestCombo:0,playSec:0,cleared:0,breaks:0,bosses:0,bombs:0,lasers:0,orbs:0,crits:0,revives:0,buys:0,onevolley:0,maxBalls:0});
+const UP0=()=>({power:0,speed:0,balls:0,coin:0,crit:0,bomb:0,magnet:0,lucky:0,combo:0,rapid:0});
+const UPMAX={crit:10,bomb:5,magnet:4,lucky:5,combo:5,rapid:4};
 let level=1, progress=1, bonus=0, roster=[], grid=[], fl=[], kind=[], coll=[], blocksLeft=0;
 let balls=[], fireQueue=[], fireTimer=0, volleyT=0, launchX=W/2, landedX=null, shotAng=-Math.PI/2;
 let aiming=false, aimPt=null, pendingBonus=0, cleared=false, ff=false;
 let particles=[], floaters=[], motes=[], lastPat=-1, shake=0, tNow=0, slide=0;
-let coins=0, up={power:0,speed:0,balls:0,coin:0}, items={row:0,shock:0,freeze:0}, best=1;
+let coins=0, up=UP0(), items={row:0,shock:0,freeze:0}, best=1;
 let interDone=[], stars={}, inter=null, savedRoster=null, mapFrom=null, replay=false;
 let gameOver=false, freezeOn=false, combo=0, comboT=0, overShown=false, pausedFrom='aim', prevState='aim';
 let startCubes=1, volleyCount=0, lvlCoins0=0;
 let boss=null, reviveUsed=false, seenStory={};
-let stats={smashed:0,fired:0,earned:0,bestCombo:0,playSec:0,cleared:0,breaks:0,bosses:0};
+let stats=STATS0();
+let ach={}, quests={d:'',p:{},c:[],l:null};
+let rings=[], beams=[], banners=[], flash=0, hitstop=0, slowmo=0, fw=0, fwT=0, comboPop=0, achT=0;
 let daily={last:'',streak:0};
 let settings={sound:true,vib:true,fx:true};
 const power=()=>Math.floor((level-1)/5)+up.power;
 
 // ================= SAVE =================
 const KEY='cubecrumble.v2', OLDKEY='cubecrumble.v1', SKEY='cubecrumble.settings.v1';
-function save(){try{localStorage.setItem(KEY,JSON.stringify({level,bonus,coins,up,items,best,progress,interDone,stars,stats,daily,seenStory}))}catch(e){}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify({level,bonus,coins,up,items,best,progress,interDone,stars,stats,daily,seenStory,ach,quests}))}catch(e){}}
 function loadSave(){
   try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&s.progress>0)return s}catch(e){}
   try{const s=JSON.parse(localStorage.getItem(OLDKEY)||'null');if(s&&s.level>0)return s}catch(e){}
@@ -263,14 +283,16 @@ function loadSave(){
 }
 function applySave(s){
   progress=s.progress||s.level||1;level=Math.min(progress,MAXLEVEL+1000);bonus=s.bonus||0;coins=s.coins||0;
-  up=Object.assign({power:0,speed:0,balls:0,coin:0},s.up||{});items=Object.assign({row:0,shock:0,freeze:0},s.items||{});
+  up=Object.assign(UP0(),s.up||{});
+  if(bonus>BONUSCAP){coins+=(bonus-BONUSCAP)*100;bonus=BONUSCAP}
+  up.balls=Math.min(up.balls,SHOPBALLS);items=Object.assign({row:0,shock:0,freeze:0},s.items||{});
   best=s.best||progress;interDone=s.interDone||[];stars=s.stars||{};
-  stats=Object.assign({smashed:0,fired:0,earned:0,bestCombo:0,playSec:0,cleared:0,breaks:0,bosses:0},s.stats||{});
-  daily=Object.assign({last:'',streak:0},s.daily||{});seenStory=s.seenStory||{};
+  stats=Object.assign(STATS0(),s.stats||{});
+  daily=Object.assign({last:'',streak:0},s.daily||{});seenStory=s.seenStory||{};ach=s.ach||{};quests=Object.assign({d:'',p:{},c:[],l:null},s.quests||{});
 }
 function resetAll(){
-  progress=1;level=1;bonus=0;coins=0;up={power:0,speed:0,balls:0,coin:0};items={row:0,shock:0,freeze:0};best=1;
-  interDone=[];stars={};stats={smashed:0,fired:0,earned:0,bestCombo:0,playSec:0,cleared:0,breaks:0,bosses:0};daily={last:'',streak:0};seenStory={};
+  progress=1;level=1;bonus=0;coins=0;up=UP0();items={row:0,shock:0,freeze:0};best=1;
+  interDone=[];stars={};stats=STATS0();daily={last:'',streak:0};seenStory={};ach={};quests={d:'',p:{},c:[],l:null};
 }
 function loadSettings(){try{Object.assign(settings,JSON.parse(localStorage.getItem(SKEY)||'{}'))}catch(e){}}
 function saveSettings(){try{localStorage.setItem(SKEY,JSON.stringify(settings))}catch(e){}}
@@ -293,6 +315,18 @@ const sPop=()=>blip(520,.16,'square',.04,.4);
 const sCollect=()=>{blip(660,.1,'sine',.06);setTimeout(()=>blip(990,.14,'sine',.06),70)};
 const sClear=()=>{[523,659,784,1047].forEach((f,i)=>setTimeout(()=>blip(f,.2,'triangle',.07),i*110))};
 const sStar=n=>setTimeout(()=>blip(700+n*180,.18,'sine',.07),300+n*260);
+let lastNoise=0;
+function noise(d,vol,fc){
+  if(!settings.sound||!AC)return;const n0=performance.now();if(n0-lastNoise<45)return;lastNoise=n0;
+  try{const n=Math.floor(AC.sampleRate*d),buf=AC.createBuffer(1,n,AC.sampleRate),a=buf.getChannelData(0);
+    for(let i=0;i<n;i++)a[i]=(Math.random()*2-1)*Math.pow(1-i/n,2);
+    const src=AC.createBufferSource(),f=AC.createBiquadFilter(),g=AC.createGain();
+    src.buffer=buf;f.type='lowpass';f.frequency.value=fc||800;g.gain.value=vol||.1;
+    src.connect(f);f.connect(g);g.connect(AC.destination);src.start();}catch(e){}
+}
+const sBoom=z=>{noise(.22+.12*z,.08+.03*z,450+250*z);blip(120,.28,'sine',.09,.35)};
+const sTier=i=>{[0,4,7,12,16,19].slice(0,Math.min(6,i+3)).forEach((st,j)=>setTimeout(()=>blip(440*Math.pow(2,st/12),.14,'triangle',.06),j*60))};
+const sAch=()=>[523,659,784,1047,1319].forEach((f,i)=>setTimeout(()=>blip(f,.16,'sine',.06),i*70));
 document.addEventListener('click',e=>{if(e.target.closest('button')){audioInit();blip(560,.05,'triangle',.04)}},true);
 
 // ================= HELPERS =================
@@ -340,7 +374,7 @@ function newLevel(){
     recount();
   }
   coll=[];
-  const want=Math.min(3,1+Math.floor(level/5)),empties=[];
+  const want=bonus>=BONUSCAP?0:(ms||level<=3||Math.random()<0.22+0.06*up.lucky?1:0),empties=[];
   for(let r=0;r<=Math.min(D,MAXR-1);r++)for(let c=0;c<COLS;c++)if(!grid[r][c])empties.push([r,c]);
   while(coll.length<want&&empties.length){
     const i=Math.floor(Math.random()*empties.length),[r,c]=empties.splice(i,1)[0];
@@ -358,19 +392,37 @@ function assignKinds(r0,r1,ms){
 }
 function recount(){blocksLeft=0;for(let r=0;r<MAXGRID;r++)for(let c=0;c<COLS;c++)if(grid[r][c]>0)blocksLeft++}
 function buildRoster(){
-  roster=[];for(let i=1;i<=Math.min(level,BALLCAP);i++)roster.push(typeIdx(i));
-  for(let b=0;b<bonus;b++)roster.push(0);
+  roster=[];for(let i=1;i<=ballsFor(level);i++)roster.push(typeIdx(i));
+  for(let b=0;b<Math.min(bonus,BONUSCAP);b++)roster.push(0);
 }
 function earn(n,x,y){
-  const v=Math.max(1,Math.round(n*(1+0.25*up.coin)));coins+=v;stats.earned+=v;
+  const v=Math.max(1,Math.round(n*(1+0.25*up.coin)));coins+=v;stats.earned+=v;qInc('coin',v);
   if(n>=5&&x!==undefined)floatText(x,y,'+'+v+' 🪙','#ffe53d',14);
 }
-function floatText(x,y,text,color,size){floaters.push({x,y,text,color,size:size||16,life:1.2})}
+function floatText(x,y,text,color,size){if(floaters.length>30)floaters.shift();floaters.push({x,y,text,color,size:size||16,life:1.2})}
+const MAXP=700;
 function burst(x,y,color,n,sp){
   n=Math.ceil(n*(settings.fx?1:0.35));
-  for(let i=0;i<n;i++){const a=Math.random()*6.283,s=(0.3+Math.random())*sp;
-    particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:.5+Math.random()*.4,max:.9,color,size:2+Math.random()*3})}
+  for(let i=0;i<n&&particles.length<MAXP;i++){const a=Math.random()*6.283,sv=(0.3+Math.random())*sp,shard=Math.random()<0.55;
+    particles.push({x,y,vx:Math.cos(a)*sv,vy:Math.sin(a)*sv,life:.5+Math.random()*.55,max:1.05,color,size:2+Math.random()*(shard?5:3),shard,rot:Math.random()*6.28,vr:(Math.random()-.5)*16})}
 }
+function ring(x,y,color,R,w){if(!settings.fx||rings.length>40)return;rings.push({x,y,color,R,w:w||3,t:0,life:.42})}
+function flashScreen(a){if(settings.fx)flash=Math.max(flash,a)}
+function boom(x,y,color,z){
+  burst(x,y,color,14*z,250+60*z);burst(x,y,'#ffffff',5*z,200+70*z);burst(x,y,'#ffe53d',4*z,320);
+  ring(x,y,color,38+32*z,3+z);ring(x,y,'#ffffff',22+20*z,2);
+  if(settings.fx){shake=Math.min(16,shake+3.5*z);flashScreen(.07*z)}
+}
+const TIERS=[[10,'NICE!','#7dff6b'],[25,'GREAT!','#22e5ff'],[50,'AWESOME!','#ffe53d'],[100,'INCREDIBLE!','#ff8a2b'],[200,'UNSTOPPABLE!','#ff3df0'],[400,'LEGENDARY!','#ff6bb5']];
+function comboCheck(){
+  for(let i=0;i<TIERS.length;i++)if(combo===TIERS[i][0]){
+    const t=TIERS[i];banners.push({text:t[1],color:t[2],sub:'×'+combo+' COMBO',t:0});if(banners.length>3)banners.shift();
+    earn(8*(i+1)+up.combo*4*(i+1),W/2,H*0.36);ring(W/2,H*0.27,t[2],90+i*22,5);flashScreen(.07+.035*i);
+    if(settings.fx)shake=Math.min(14,shake+3+i);sTier(i);
+    try{if(settings.vib&&navigator.vibrate)navigator.vibrate(25)}catch(e){}
+  }
+}
+const FWC=['#22e5ff','#ff3df0','#ffe53d','#7dff6b','#ff8a2b','#ffffff'];
 
 // ================= COMBAT =================
 function damage(r,c,d){
@@ -379,19 +431,22 @@ function damage(r,c,d){
   if(kind[r][c]===9){hitBoss(d);return}
   grid[r][c]=g-d;fl[r][c]=1;
   if(grid[r][c]<=0){
-    grid[r][c]=0;blocksLeft--;stats.smashed++;
+    grid[r][c]=0;blocksLeft--;stats.smashed++;qInc('smash',1);
     const x=c*CW+CW/2,y=TOPY+r*CW+CW/2,hue=(g*37+REALMS[realmOf(level)].hue)%360;
-    burst(x,y,'hsl('+hue+' 80% 60%)',12,200);sPop();if(settings.fx)shake=Math.min(6,shake+1.5);
+    const col='hsl('+hue+' 80% 60%)',big=g>=40?2:g>=12?1:0;
+    burst(x,y,col,12+big*8,200+big*60);burst(x,y,'#ffffff',3,150);ring(x,y,col,24+big*14,2);sPop();if(settings.fx)shake=Math.min(7,shake+1.5+big);
     const k=kind[r][c];kind[r][c]=0;
     earn(inter?(k===2?3:1):1+Math.floor(level/8)+(k===2?5+Math.floor(level/2):0),x,y);
-    combo++;comboT=1.2;if(combo>stats.bestCombo)stats.bestCombo=combo;if(combo%10===0)earn(2,x,y-14);
+    combo++;comboT=1.2;comboPop=1;if(combo>stats.bestCombo)stats.bestCombo=combo;qMax('combo',combo);
+    if(combo%10===0)earn(2+up.combo*2,x,y-14);
+    comboCheck();
     try{if(settings.vib&&navigator.vibrate)navigator.vibrate(8)}catch(e){}
-    const kd=Math.max(1,Math.ceil(level/2));
-    if(k===1){burst(x,y,'#ff8a2b',26,320);if(settings.fx)shake=8;for(let a=-1;a<=1;a++)for(let b2=-1;b2<=1;b2++)if(a||b2)damage(r+a,c+b2,kd)}
-    if(k===3){burst(x,y,'#b66bff',20,300);for(let c2=0;c2<COLS;c2++)damage(r,c2,kd)}
+    const kd=Math.max(1,Math.ceil(level/2)),kb=Math.ceil(kd*(1+0.35*up.bomb));
+    if(k===1){stats.bombs++;qInc('bombs',1);boom(x,y,'#ff8a2b',2);hitstop=Math.max(hitstop,.05);sBoom(2);for(let a=-1;a<=1;a++)for(let b2=-1;b2<=1;b2++)if(a||b2)damage(r+a,c+b2,kb)}
+    if(k===3){stats.lasers++;qInc('lasers',1);beams.push({y,life:.4});burst(x,y,'#b66bff',20,300);flashScreen(.12);if(settings.fx)shake=Math.min(12,shake+5);sBoom(1);for(let c2=0;c2<COLS;c2++)damage(r,c2,kd)}
     if(blocksLeft===0&&!cleared){
       cleared=true;sClear();floatText(W/2,H*0.4,'CLEARED!','#7dff6b',36);
-      for(let i=0;i<40;i++)burst(Math.random()*W,TOPY+Math.random()*200,['#22e5ff','#ff3df0','#ffe53d','#7dff6b'][i%4],1,260);
+      fw=1.8;fwT=0;if(settings.fx)slowmo=.8;flashScreen(.3);
     }
   }
 }
@@ -399,6 +454,7 @@ function hitBoss(d){
   if(!boss||!boss.alive)return;
   d=Math.min(d,Math.ceil(boss.max*0.12));
   boss.hp-=d;boss.f=1;sHit(Math.ceil(boss.hp/20));
+  {const bx=(boss.c+boss.w/2)*CW,by=TOPY+(boss.r+boss.h/2)*CW;burst(bx+(Math.random()-.5)*50,by+(Math.random()-.5)*50,'#ff6bb5',5,220);ring(bx,by,'#ff6bb5',50,2);hitstop=Math.max(hitstop,.02)}
   if(settings.fx)shake=Math.min(9,shake+1);
   if(boss.hp<=0)killBoss();
 }
@@ -408,28 +464,33 @@ function killBoss(){
   for(let i=0;i<boss.h;i++)for(let j=0;j<boss.w;j++){grid[boss.r+i][boss.c+j]=0;kind[boss.r+i][boss.c+j]=0}
   for(let i=0;i<6;i++)burst(cx,cy,['#ff6bb5','#ffe53d','#22e5ff','#fff'][i%4],14,360);
   if(settings.fx)shake=14;
+  for(let i=0;i<4;i++)setTimeout(()=>boom(cx+(Math.random()-.5)*70,cy+(Math.random()-.5)*70,['#ff6bb5','#ffe53d','#22e5ff','#ffffff'][i],3),i*140);
+  hitstop=.12;if(settings.fx)slowmo=1.1;flashScreen(.5);fw=2.6;fwT=0;sBoom(3);
   [330,262,196,130].forEach((f,i)=>setTimeout(()=>blip(f,.25,'sawtooth',.07,.5),i*90));
   earn(150+level*4,cx,cy);
   const it=['row','shock','freeze'][Math.floor(Math.random()*3)];items[it]++;
   floatText(W/2,H*0.32,'BOSS DEFEATED!','#ff6bb5',28);
   floatText(W/2,H*0.32+30,'+1 '+({row:'Row Clear',shock:'Shockwave',freeze:'Freeze'})[it],'#ffe53d',15);
-  recount();
+  recount();checkAch();
   if(blocksLeft===0&&!cleared){cleared=true;sClear();floatText(W/2,H*0.4,'CLEARED!','#7dff6b',36)}
 }
 function hitBlock(r,c,b,spawnQ){
   b.hits++;sHit(grid[r][c]);
-  damage(r,c,b.dmg);
+  let dd=b.dmg;
+  if(up.crit&&Math.random()<up.crit*0.04){dd*=2;stats.crits++;floatText(b.x,b.y-14,'CRIT!','#ffe53d',13);ring(b.x,b.y,'#ffe53d',24,3);burst(b.x,b.y,'#ffe53d',8,220)}
+  burst(b.x,b.y,b.color,2,130);
+  damage(r,c,dd);
   if(b.trait==='spark'){
     const nb=[[r-1,c],[r+1,c],[r,c-1],[r,c+1]].filter(([a,d])=>a>=0&&d>=0&&a<MAXGRID&&d<COLS&&grid[a][d]>0);
-    if(nb.length){const [a,d]=nb[Math.floor(Math.random()*nb.length)];burst(d*CW+CW/2,TOPY+a*CW+CW/2,'#ffe53d',5,120);damage(a,d,1+Math.floor(b.dmg/4))}
+    if(nb.length){const [a,d]=nb[Math.floor(Math.random()*nb.length)];burst(d*CW+CW/2,TOPY+a*CW+CW/2,'#ffe53d',5,120);damage(a,d,1+Math.floor(b.dmg/6))}
   }
-  if(b.trait==='blast'&&b.hits%5===0){
+  if(b.trait==='blast'&&b.hits%6===0){
     burst(c*CW+CW/2,TOPY+r*CW+CW/2,'#ff8a2b',18,260);
-    for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++)if(dr||dc)damage(r+dr,c+dc,1+Math.floor(b.dmg/3));
+    for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++)if(dr||dc)damage(r+dr,c+dc,1+Math.floor(b.dmg/4));
   }
   if(b.trait==='split'&&b.split){
     b.split=false;const a=0.5,ca=Math.cos(a),sa=Math.sin(a);
-    spawnQ.push({...b,trail:[],clone:true,split:false,inBlock:null,vx:b.vx*ca-b.vy*sa,vy:b.vx*sa+b.vy*ca});
+    spawnQ.push({...b,dmg:Math.max(1,Math.ceil(b.dmg*0.5)),trail:[],clone:true,split:false,inBlock:null,vx:b.vx*ca-b.vy*sa,vy:b.vx*sa+b.vy*ca});
     burst(b.x,b.y,b.color,8,150);
   }
 }
@@ -474,8 +535,8 @@ function moveBall(b,dt,spawnQ){
     if(b.y<b.r){b.y=b.r;if(b.vy<0)b.vy=-b.vy;fix(b)}
     collideBlocks(b,spawnQ);
     for(const o of coll){
-      if(!o.got&&Math.hypot(b.x-o.x,b.y-o.y)<b.r+10){
-        o.got=true;pendingBonus++;sCollect();burst(o.x,o.y,'#7dff6b',14,180);floatText(o.x,o.y-10,'+1 BALL','#7dff6b',15);
+      if(!o.got&&Math.hypot(b.x-o.x,b.y-o.y)<b.r+10+up.magnet*14){
+        o.got=true;pendingBonus++;stats.orbs++;qInc('orbs',1);ring(o.x,o.y,'#7dff6b',44,3);sCollect();burst(o.x,o.y,'#7dff6b',14,180);floatText(o.x,o.y-10,'+1 BALL','#7dff6b',15);
       }
     }
     if(b.y>=launchY&&b.vy>0){b.dead=true;if(landedX===null)landedX=clamp(b.x,22,W-22);return}
@@ -483,19 +544,20 @@ function moveBall(b,dt,spawnQ){
 }
 function fire(a){
   fireQueue=roster.slice();fireTimer=0;volleyT=0;landedX=null;shotAng=a;state='run';
-  overShown=!!(inter&&inter.T.id==='gravity');volleyCount++;stats.fired++;
+  overShown=!!(inter&&inter.T.id==='gravity');volleyCount++;stats.fired++;qInc('volley',1);
+  ring(launchX,launchY,'#22e5ff',30,3);burst(launchX,launchY-12,'#7df3ff',8,170);
   blip(420,.08,'sine',.05,1.6);
 }
 function spawnBall(idx){
   const t=BALLS[idx],sp=BASE_SPEED*t.speed*(1+0.08*up.speed)*(inter&&inter.T.id==='gravity'?1.7:1);
   balls.push({x:launchX,y:launchY,vx:Math.cos(shotAng)*sp,vy:Math.sin(shotAng)*sp,r:t.r,dmg:t.dmg+power(),
-    trait:t.trait||null,color:t.color,pierce:(inter&&inter.T.id==='storm')?99:3,split:true,hits:0,inBlock:null,clone:false,dead:false,trail:[]});
+    trait:t.trait||null,color:t.color,pierce:(inter&&inter.T.id==='storm')?99:2,split:true,hits:0,inBlock:null,clone:false,dead:false,trail:[]});
 }
 
 // ================= VOLLEY / LEVEL FLOW =================
 function endVolley(){
   if(pendingBonus){
-    if(!inter&&!replay){for(let i=0;i<pendingBonus;i++){if(roster.length<MAXBALLS){roster.push(0);bonus++}else earn(25)}}
+    if(!inter&&!replay){for(let i=0;i<pendingBonus;i++){if(bonus<BONUSCAP&&roster.length<MAXBALLS){roster.push(0);bonus++}else earn(25)}}
     pendingBonus=0;
   }
   if(landedX!==null)launchX=landedX;
@@ -524,9 +586,10 @@ function advance(){
   const par=Math.max(1,Math.ceil(startCubes/(Math.max(1,roster.length)*1.5)));
   const st=volleyCount<=par?3:volleyCount<=par*2?2:1;
   const gained=coins-lvlCoins0,wasReplay=replay;
-  stats.cleared++;if(st>(stars[level]||0))stars[level]=st;
+  stats.cleared++;qInc('clear',1);if(st===3)qInc('star3',1);if(!replay&&volleyCount===1&&level>=5)stats.onevolley++;
+  if(st>(stars[level]||0))stars[level]=st;
   if(!replay){progress=Math.max(progress,level+1);best=Math.max(best,progress)}
-  save();showClear(st,gained,wasReplay);
+  checkAch();save();showClear(st,gained,wasReplay);
 }
 function playLevel(L){
   inter=null;level=L;replay=L<progress;buildRoster();newLevel();if(replay)coll=[];
@@ -575,14 +638,14 @@ function hide(){ov.style.display='none'}
 function showBanner(wasCleared){
   state='banner';
   const t=BALLS[typeIdx(level)],R=REALMS[realmOf(level)],pos=((level-1)%LPR)+1,ms=isMilestone(level),bs=isBoss(level);
-  const surge=level>BALLCAP,dm=t.dmg+power();
+  const surge=ballsFor(level)>=BASECAP&&level>=40,grew=level<=8||ballsFor(level)>ballsFor(level-1),dm=t.dmg+power();
   show('<div class="card">'+(wasCleared?'<div class="clr">LEVEL CLEARED!</div>':'')+
   '<div class="lvl" style="color:'+R.accent+'">'+R.name.toUpperCase()+' · '+pos+'/'+LPR+'</div><div class="bigl">LEVEL '+level+(ms?' 👑':bs?' '+BOSS_ICONS[realmOf(level)%BOSS_ICONS.length]:'')+'</div>'+
   (pos===1?'<div class="tot" style="margin-bottom:8px">'+R.blurb+'</div>':'')+
   (ms?'<div class="tot" style="margin-bottom:8px;color:#ffe53d">Milestone level: a packed board and a big reward.</div>':'')+
   (bs?'<div class="tot" style="margin-bottom:8px;color:#ff6bb5;font-weight:600">BOSS BATTLE · The Tallykeeper of '+R.name+' blocks the way. Wear it down!</div>':'')+
-  (surge?'<div class="sw" style="background:linear-gradient(#ffe53d,#ff3df0);box-shadow:0 0 28px #ff3df0"></div><div class="bn" style="color:#ffe53d">Power surge</div><div class="bd">Ball cap reached. Your balls keep getting stronger every few levels.</div>'
-  :'<div class="sw" style="background:'+t.color+';box-shadow:0 0 28px '+t.color+'"></div><div class="bn" style="color:'+t.color+'">New ball: '+t.name+'</div><div class="bd">'+t.desc+'</div>')+
+  (surge?'<div class="sw" style="background:linear-gradient(#ffe53d,#ff3df0);box-shadow:0 0 28px #ff3df0"></div><div class="bn" style="color:#ffe53d">Power surge</div><div class="bd">Your crew is maxed out. Your balls keep getting stronger every few levels.</div>'
+  :(grew?'<div class="sw" style="background:'+t.color+';box-shadow:0 0 28px '+t.color+'"></div><div class="bn" style="color:'+t.color+'">New ball: '+BALLS[typeIdx(ballsFor(level))].name+'</div><div class="bd">'+BALLS[typeIdx(ballsFor(level))].desc+'</div>':'<div class="bn" style="color:#22e5ff">Same crew this level</div><div class="bd">Grab green orbs and upgrade in the shop to grow your team.</div>'))+
   '<div class="tot">Every cube starts at <b style="color:#22e5ff">'+level+'</b> · <b style="color:#ff3df0">'+roster.length+'</b> ball'+(roster.length>1?'s':'')+' · damage '+dm+'</div>'+
   '<button class="go" id="bGo">TAP TO PLAY</button><button class="go alt" id="bMapB">MAP</button></div>');
   $('bGo').onclick=()=>{hide();state='aim'};
@@ -610,7 +673,7 @@ function doRevive(){
   for(let r=MAXGRID-k;r<MAXGRID;r++)for(let c=0;c<COLS;c++){grid[r][c]=0;kind[r][c]=0}
   if(boss&&boss.alive)boss.r-=k;
   coll.forEach(o=>{o.r-=k;o.y-=k*CW});coll=coll.filter(o=>o.r>=0);
-  reviveUsed=true;gameOver=false;balls=[];fireQueue=[];state='aim';hide();save();
+  reviveUsed=true;stats.revives++;gameOver=false;balls=[];fireQueue=[];state='aim';hide();save();
   blip(500,.25,'sine',.07,2.2);floatText(W/2,H*0.5,'REVIVED! ⏪','#ff3df0',22);
 }
 function showOver(){
@@ -660,10 +723,12 @@ function showHow(back){
   show('<div class="card"><h2>HOW TO PLAY</h2><div class="how">'+
   '<div><i>👆</i><span><b>Drag to aim, let go to fire.</b> Your balls launch from the bottom and ricochet everywhere. There is no paddle.</span></div>'+
   '<div><i>🔢</i><span><b>Every cube has a number</b>: the hits it takes to break. Level 5 cubes all start at 5.</span></div>'+
-  '<div><i>⚪</i><span><b>A new ball every level</b>, each with its own power: speed, splash, piercing and more.</span></div>'+
+  '<div><i>⚪</i><span><b>New balls as you climb</b>, each with its own power: speed, splash, piercing and more. Your crew tops out at 34, so green orbs and shop balls are rare treats.</span></div>'+
   '<div><i>🟢</i><span><b>Grab green orbs</b> with a ball to add a permanent extra ball.</span></div>'+
   '<div><i>⬇️</i><span><b>Cubes creep down</b> one row after every volley you don\'t clear. Reach the red line and it\'s over.</span></div>'+
   '<div><i>⭐</i><span><b>Clear fast for more stars</b>, and replay levels for coins.</span></div>'+
+  '<div><i>🔥</i><span><b>Chain cubes for combos.</b> Big combos trigger explosions, banners and bonus coins.</span></div>'+
+  '<div><i>🏆</i><span><b>Trophies and daily quests</b> pay coins. Find them on the title screen.</span></div>'+
   '<div><i>👹</i><span><b>A boss every 20 levels.</b> One giant cube with a big health bar. Wear it down to open the next realm.</span></div>'+
   '<div><i>⏪</i><span><b>Revive</b> once per attempt: the cubes jump back up 3 rows.</span></div>'+
   '<div><i>🗺</i><span><b>50 realms, 1000 levels.</b> A bonus break game waits between every realm.</span></div>'+
@@ -677,24 +742,31 @@ function showStats(back){
   show('<div class="card"><h2>YOUR STATS</h2><div class="sgrid">'+
   cell(progress,'FURTHEST LEVEL')+cell(realmOf(progress)+1+'/'+NREALMS,'REALM')+cell(fmt(stats.smashed),'CUBES SMASHED')+cell(fmt(stats.fired),'VOLLEYS FIRED')+
   cell(stats.cleared,'LEVELS CLEARED')+cell(stats.breaks,'BREAKS WON')+cell(stats.bestCombo,'BEST COMBO')+cell(fmt(stats.earned),'COINS EARNED')+
-  cell(Object.values(stars).reduce((a,b)=>a+b,0)+'★','TOTAL STARS')+cell(h?h+'h '+(m%60)+'m':m+'m','TIME PLAYED')+cell(stats.bosses||0,'BOSSES BEATEN')+cell(daily.streak,'DAILY STREAK')+'</div><button class="go" id="tBack">BACK</button></div>');
+  cell(Object.values(stars).reduce((a,b)=>a+b,0)+'★','TOTAL STARS')+cell(h?h+'h '+(m%60)+'m':m+'m','TIME PLAYED')+cell(stats.bosses||0,'BOSSES BEATEN')+cell(daily.streak,'DAILY STREAK')+cell(fmt(stats.bombs||0),'BOMBS BLOWN')+cell(fmt(stats.crits||0),'CRITICAL HITS')+cell(fmt(stats.orbs||0),'ORBS FOUND')+cell(Object.keys(ach).length+'/'+ACH.length,'TROPHIES')+'</div><button class="go" id="tBack">BACK</button></div>');
   $('tBack').onclick=()=>{state=st;back?back():hide()};
 }
 
 // ---- shop
 const costs={
-  power:()=>Math.round(25*Math.pow(up.power+1,1.6)),speed:()=>35*(up.speed+1),balls:()=>80+50*up.balls,coin:()=>60*(up.coin+1),
+  power:()=>Math.round(25*Math.pow(up.power+1,1.6)),speed:()=>35*(up.speed+1),balls:()=>150+120*up.balls,coin:()=>60*(up.coin+1),crit:()=>100*(up.crit+1),bomb:()=>70*(up.bomb+1),magnet:()=>60*(up.magnet+1),lucky:()=>90*(up.lucky+1),combo:()=>75*(up.combo+1),rapid:()=>60*(up.rapid+1),
   row:()=>30,shock:()=>45,freeze:()=>25
 };
 function openShop(back){
   prevState=state;state='shop';
   const render=()=>{
-    const ballMax=roster.length>=MAXBALLS;
+    const ballMax=up.balls>=SHOPBALLS||bonus>=BONUSCAP||roster.length>=MAXBALLS;
     const rows=[
       ['power','Power Core','+1 damage for every ball',up.power+' bought',false],
       ['speed','Turbo Balls','+8% ball speed',up.speed+'/5',up.speed>=5],
-      ['balls','Extra Ball','+1 permanent ball',roster.length+'/'+MAXBALLS+' balls',ballMax],
+      ['balls','Extra Ball','+1 permanent ball (rare)',up.balls+'/'+SHOPBALLS,ballMax],
       ['coin','Coin Boost','+25% coins earned',up.coin+'/4',up.coin>=4]
+    ],rows2=[
+      ['crit','Critical Strike','+4% chance to hit for double',up.crit+'/10',up.crit>=10],
+      ['bomb','Bomb Power','+35% bomb cube damage',up.bomb+'/5',up.bomb>=5],
+      ['magnet','Orb Magnet','Bigger pickup range for orbs',up.magnet+'/4',up.magnet>=4],
+      ['lucky','Lucky Orbs','+6% chance an orb appears',up.lucky+'/5',up.lucky>=5],
+      ['combo','Combo Coins','Bigger combo coin bonuses',up.combo+'/5',up.combo>=5],
+      ['rapid','Rapid Fire','Balls launch 10% faster',up.rapid+'/4',up.rapid>=4]
     ],cons=[
       ['row','Row Clear','Wipes the lowest row of cubes','own '+items.row],
       ['shock','Shockwave','Damages every cube','own '+items.shock],
@@ -702,13 +774,14 @@ function openShop(back){
     ];
     const line=(k,n,d,x,maxed)=>'<div class="row"><div class="t">'+n+'<small>'+d+' · '+x+'</small></div><button class="buy" data-k="'+k+'" '+(maxed||coins<costs[k]()?'disabled':'')+'>'+(maxed?'MAX':'🪙 '+costs[k]())+'</button></div>';
     show('<div class="card"><h2>SHOP</h2><div class="sub">Coins: <b class="gold">'+coins+'</b></div><div class="sec">UPGRADES</div>'+rows.map(r=>line(...r)).join('')+
-    '<div class="sec">POWER-UPS</div>'+cons.map(r=>line(r[0],r[1],r[2],r[3],false)).join('')+'<button class="go" id="bShopClose">DONE</button></div>');
+    '<div class="sec">SPECIAL UPGRADES</div>'+rows2.map(r=>line(...r)).join('')+'<div class="sec">POWER-UPS</div>'+cons.map(r=>line(r[0],r[1],r[2],r[3],false)).join('')+'<button class="go" id="bShopClose">DONE</button></div>');
     ov.querySelectorAll('.buy').forEach(b=>b.onclick=()=>{
       const k=b.dataset.k,c=costs[k]();if(coins<c)return;coins-=c;
       if(k==='power')up.power++;else if(k==='speed')up.speed++;else if(k==='coin')up.coin++;
+      else if(UPMAX[k]!==undefined)up[k]++;
       else if(k==='balls'){up.balls++;bonus++;roster.push(0)}
       else items[k]++;
-      sCollect();save();render();
+      stats.buys++;checkAch();sCollect();save();render();
     });
     $('bShopClose').onclick=()=>{save();state=prevState;back?back():hide()};
   };
@@ -738,6 +811,127 @@ $('bShop').onclick=()=>{if(state==='aim')openShop(()=>hide())};
 $('bRecall').onclick=()=>{if(state==='run'){balls=[];fireQueue=[];endVolley()}};
 $('bFF').onclick=()=>{ff=!ff;$('bFF').classList.toggle('on',ff)};
 $('bPause').onclick=()=>{if(state==='aim'||state==='run'){pausedFrom=state;showPause()}};
+
+// ================= ACHIEVEMENTS =================
+const sumStars=()=>Object.values(stars).reduce((a,b)=>a+b,0), threeStars=()=>Object.values(stars).filter(v=>v>=3).length;
+// [id, name, icon, description, current value, goal, coin reward]
+const ACH=[
+ ['first','First Crumble','🧊','Smash your first cube',()=>stats.smashed,1,10],
+ ['sm1','Cube Smasher','🔨','Smash 500 cubes',()=>stats.smashed,500,25],
+ ['sm2','Demolition Crew','🏗️','Smash 5,000 cubes',()=>stats.smashed,5000,75],
+ ['sm3','Cubenado','🌪️','Smash 50,000 cubes',()=>stats.smashed,50000,300],
+ ['sm4','Rubble Royalty','👑','Smash 250,000 cubes',()=>stats.smashed,250000,1000],
+ ['l10','Getting Started','🚪','Reach level 10',()=>progress,10,25],
+ ['l25','Quarter Century','🎯','Reach level 25',()=>progress,25,50],
+ ['l50','Halfway to 100','⛰️','Reach level 50',()=>progress,50,100],
+ ['l100','Centurion','💯','Reach level 100',()=>progress,100,200],
+ ['l250','Unstoppable','🚀','Reach level 250',()=>progress,250,400],
+ ['l500','Legend','🏆','Reach level 500',()=>progress,500,800],
+ ['l1000','Count Breaker','🏁','Beat level 1000',()=>progress>MAXLEVEL?1:0,1,2000],
+ ['r10','Realm Hopper','🗺️','Reach realm 10',()=>realmOf(progress)+1,10,100],
+ ['r25','World Traveler','🧭','Reach realm 25',()=>realmOf(progress)+1,25,300],
+ ['b1','Boss Slayer','👹','Defeat a boss',()=>stats.bosses,1,50],
+ ['b5','Tallykeeper Terror','🐲','Defeat 5 bosses',()=>stats.bosses,5,150],
+ ['b25','The Count\'s Nightmare','😈','Defeat 25 bosses',()=>stats.bosses,25,500],
+ ['c25','Combo Starter','🔥','Hit a 25 combo',()=>stats.bestCombo,25,25],
+ ['c50','Combo King','⚡','Hit a 50 combo',()=>stats.bestCombo,50,50],
+ ['c100','Combo Master','💫','Hit a 100 combo',()=>stats.bestCombo,100,100],
+ ['c250','Combo God','🌟','Hit a 250 combo',()=>stats.bestCombo,250,250],
+ ['bm1','Pyromaniac','💣','Detonate 25 bomb cubes',()=>stats.bombs,25,30],
+ ['bm2','Big Boom','🧨','Detonate 250 bomb cubes',()=>stats.bombs,250,100],
+ ['lz1','Laser Show','🔦','Trigger 25 laser cubes',()=>stats.lasers,25,30],
+ ['or1','Orb Hunter','🟢','Collect 10 bonus orbs',()=>stats.orbs,10,30],
+ ['or2','Orb Hoarder','🌱','Collect 50 bonus orbs',()=>stats.orbs,50,100],
+ ['st1','Star Collector','⭐','Earn 100 stars in total',()=>sumStars(),100,100],
+ ['st2','Perfectionist','🎖️','Get 3 stars on 10 levels',()=>threeStars(),10,50],
+ ['st3','Flawless','💎','Get 3 stars on 100 levels',()=>threeStars(),100,200],
+ ['br1','Break Time','🎮','Win 3 break games',()=>stats.breaks,3,40],
+ ['br2','Party Animal','🥳','Win 10 break games',()=>stats.breaks,10,150],
+ ['cn1','Pocket Change','🪙','Earn 1,000 coins in total',()=>stats.earned,1000,20],
+ ['cn2','Treasure Hoard','💰','Earn 25,000 coins in total',()=>stats.earned,25000,150],
+ ['cn3','Dragon\'s Vault','🐉','Earn 250,000 coins in total',()=>stats.earned,250000,500],
+ ['sp1','Big Spender','🛒','Buy 10 items or upgrades',()=>stats.buys,10,30],
+ ['crew','Full Crew','👥','Field 30 balls at once',()=>stats.maxBalls,30,75],
+ ['crit','Critical Mass','💥','Land 100 critical hits',()=>stats.crits,100,40],
+ ['dd3','Regular','📅','Reach a 3-day daily streak',()=>daily.streak,3,30],
+ ['dd7','Devoted','🗓️','Reach a 7-day daily streak',()=>daily.streak,7,100],
+ ['rv','Phoenix','🔥','Revive once',()=>stats.revives,1,25],
+ ['ov','One and Done','☝️','Clear level 5 or higher in one volley',()=>stats.onevolley,1,75],
+ ['t1','Dedicated','⏱️','Play for 1 hour',()=>stats.playSec/3600,1,50],
+ ['t2','Cube Addict','⌛','Play for 10 hours',()=>stats.playSec/3600,10,300],
+ ['pw','Max Power','💪','Buy 10 Power Core upgrades',()=>up.power,10,80]
+];
+let achQ=[],achShow=false;
+function checkAch(){
+  if(roster.length>(stats.maxBalls||0))stats.maxBalls=roster.length;
+  let any=false;
+  for(const a of ACH){if(ach[a[0]])continue;if(a[4]()>=a[5]){ach[a[0]]=Date.now();coins+=a[6];any=true;achQ.push(a)}}
+  if(any){
+    if(achQ.length>3){const tot=achQ.reduce((x,a)=>x+a[6],0),n=achQ.length;achQ=[['multi',n+' trophies unlocked!','🏆','',null,0,tot]]}
+    save();pumpAch();
+  }
+}
+function pumpAch(){
+  if(achShow||!achQ.length)return;achShow=true;
+  const a=achQ.shift(),el=$('achp');
+  el.innerHTML='<i>'+a[2]+'</i><div><small>TROPHY UNLOCKED</small><b>'+a[1]+'</b><span>+'+a[6]+' 🪙</span></div>';
+  el.classList.add('show');sAch();
+  setTimeout(()=>{el.classList.remove('show');setTimeout(()=>{achShow=false;pumpAch()},400)},2700);
+}
+function showAch(back){
+  const st=state;state='card';
+  const done=ACH.filter(a=>ach[a[0]]).length,rows=ACH.slice().sort((x,y)=>{
+    const dx=ach[x[0]]?1:0,dy=ach[y[0]]?1:0;if(dx!==dy)return dx-dy;
+    return Math.min(1,y[4]()/y[5])-Math.min(1,x[4]()/x[5])}).map(a=>{
+    const d=!!ach[a[0]],v=Math.min(a[5],Math.floor(a[4]())),pc=Math.round(100*Math.min(1,a[4]()/a[5]));
+    return '<div class="row ach '+(d?'done':'lock')+'"><div class="aic">'+(d?a[2]:'🔒')+'</div><div class="t">'+a[1]+'<small>'+a[3]+(d?'':' · '+fmt(v)+'/'+fmt(a[5]))+'</small>'+(d?'':'<div class="pbar"><i style="width:'+pc+'%"></i></div>')+'</div><div class="rw">'+(d?'✓':'🪙 '+a[6])+'</div></div>'}).join('');
+  show('<div class="card"><h2>TROPHIES</h2><div class="sub"><b class="gold">'+done+'</b> / '+ACH.length+' unlocked</div>'+rows+'<button class="go" id="aBack">BACK</button></div>');
+  $('aBack').onclick=()=>{state=st;back?back():hide()};
+}
+
+// ================= DAILY QUESTS =================
+const QPOOL=[
+ {k:'smash',i:'🧊',t:n=>'Smash '+n+' cubes',b:120,s:1,r:40},
+ {k:'clear',i:'🏁',t:n=>'Clear '+n+' levels',b:3,s:0,r:50},
+ {k:'combo',i:'🔥',t:n=>'Hit a '+n+' combo',b:30,s:1,r:45},
+ {k:'bombs',i:'💣',t:n=>'Detonate '+n+' bomb cubes',b:6,s:0,r:40},
+ {k:'orbs',i:'🟢',t:n=>'Collect '+n+' bonus orb',b:1,s:0,r:50},
+ {k:'star3',i:'⭐',t:n=>'Earn 3 stars on '+n+' level',b:1,s:0,r:60},
+ {k:'volley',i:'🎯',t:n=>'Fire '+n+' volleys',b:20,s:0,r:35},
+ {k:'coin',i:'🪙',t:n=>'Earn '+n+' coins',b:200,s:1,r:40},
+ {k:'lasers',i:'⚡',t:n=>'Trigger '+n+' laser cubes',b:3,s:0,r:40}
+];
+let qDayC='',qDayAt=0;
+function qDay(){const n=performance.now();if(!qDayC||n-qDayAt>5000){qDayC=today();qDayAt=n}return qDayC}
+function qRoll(){
+  const t=qDay();if(quests.d===t&&quests.l)return;
+  let h=0;for(const ch of t)h=(h*31+ch.charCodeAt(0))>>>0;
+  const pool=QPOOL.filter(q=>progress>=3||(q.k!=='bombs'&&q.k!=='lasers')),pick=[];
+  while(pick.length<3){h=(h*1664525+1013904223)>>>0;const q=pool[h%pool.length];if(!pick.includes(q))pick.push(q)}
+  const sc=1+Math.min(2,progress/120);
+  quests={d:t,p:{},c:[0,0,0],bonus:0,l:pick.map(q=>[q.k,q.s?Math.max(q.b,Math.round(q.b*sc/5)*5):q.b])};
+}
+function qInc(k,n){qRoll();quests.p[k]=(quests.p[k]||0)+n}
+function qMax(k,v){qRoll();if(v>(quests.p[k]||0))quests.p[k]=v}
+const qDef=k=>QPOOL.find(q=>q.k===k);
+function qClaimable(){qRoll();return quests.l.some((q,i)=>!quests.c[i]&&(quests.p[q[0]]||0)>=q[1])}
+function showQuests(back){
+  const st=state;state='card';qRoll();
+  const rows=quests.l.map((q,i)=>{
+    const d=qDef(q[0]),v=Math.min(q[1],quests.p[q[0]]||0),ready=v>=q[1],got=!!quests.c[i];
+    return '<div class="row ach '+(got?'done':'')+'"><div class="aic">'+d.i+'</div><div class="t">'+d.t(q[1])+'<small>'+fmt(v)+' / '+fmt(q[1])+'</small><div class="pbar"><i style="width:'+Math.round(100*v/q[1])+'%"></i></div></div>'+
+      (got?'<div class="rw">✓</div>':'<button class="buy" data-q="'+i+'" '+(ready?'':'disabled')+'>'+(ready?'CLAIM<br>🪙 '+d.r:'🪙 '+d.r)+'</button>')+'</div>'}).join('');
+  const all=quests.c.every(x=>x);
+  show('<div class="card"><h2>DAILY QUESTS</h2><div class="sub">New quests every day</div>'+rows+
+    '<div class="tot" style="margin:6px 0 2px">'+(all?'All done! Sweep bonus collected.':'Finish all 3 for a <b class="gold">+100 🪙</b> sweep bonus')+'</div><button class="go" id="qBack">BACK</button></div>');
+  ov.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{
+    const i=+b.dataset.q,q=quests.l[i];if(quests.c[i]||(quests.p[q[0]]||0)<q[1])return;
+    const r=qDef(q[0]).r;coins+=r;stats.earned+=r;quests.c[i]=1;
+    if(quests.c.every(x=>x)&&!quests.bonus){quests.bonus=1;coins+=100;stats.earned+=100;toast('Sweep bonus! +100 🪙')}
+    sCollect();save();showQuests(back);
+  });
+  $('qBack').onclick=()=>{state=st;back?back():hide()};
+}
 
 // ================= MAP =================
 const mapEl=document.createElement('div');mapEl.id='map';$('stage').appendChild(mapEl);
@@ -854,8 +1048,9 @@ function showTitle(){
   '<div class="tag">Smash the numbers · 50 realms · 1000 levels</div>'+
   '<button class="go big" id="tPlay">▶ '+(has?'CONTINUE':'PLAY')+'<small>'+(has?'Level '+progress+' · '+R.name:'Level 1 · '+REALMS[0].name)+'</small></button>'+
   '<div class="trow"><button class="tb" id="tMap"><b>🗺</b>MAP</button><button class="tb" id="tShop"><b>🛒</b>SHOP</button><button class="tb" id="tSet"><b>⚙</b>SETTINGS</button><button class="tb" id="tHow"><b>❓</b>HOW TO</button><button class="tb" id="tStats"><b>📊</b>STATS</button></div>'+
+  '<div class="trow"><button class="tb" id="tQuest"><b>📜</b>QUESTS'+(qClaimable()?'<span class="dot"></span>':'')+'</button><button class="tb" id="tAch"><b>🏆</b>TROPHIES '+Object.keys(ach).length+'/'+ACH.length+'</button></div>'+
   (gift?'<button class="gift" id="tGift">🎁 DAILY GIFT READY!</button>':'')+
-  '<div class="ver">v1.0 · '+(has?'🪙 '+coins+' · ':'')+'tap anywhere to smash</div>';
+  '<div class="ver">v1.1 · '+(has?'🪙 '+coins+' · ':'')+'tap anywhere to smash</div>';
   titleEl.style.display='flex';tInit();if(!tAnim){tAnim=true;tLast=performance.now();requestAnimationFrame(tLoop)}
   $('tPlay').onclick=()=>{audioInit();startGame()};
   const refresh=()=>{hide();showTitle()};
@@ -864,6 +1059,8 @@ function showTitle(){
   $('tSet').onclick=()=>showSettings(()=>hide());
   $('tHow').onclick=()=>showHow(()=>hide());
   $('tStats').onclick=()=>showStats(()=>hide());
+  $('tQuest').onclick=()=>showQuests(refresh);
+  $('tAch').onclick=()=>showAch(()=>hide());
   const g=$('tGift');if(g)g.onclick=claimGift;
 }
 function hideTitle(){titleEl.style.display='none';tAnim=false}
@@ -873,7 +1070,7 @@ function claimGift(){
   const amt=30+10*Math.min(daily.streak,7);coins+=amt;stats.earned+=amt;
   let extra='';
   if(daily.streak%3===0){const it=['row','shock','freeze'][daily.streak%3===0?Math.floor(Math.random()*3):0];items[it]++;extra='<div class="tot">Streak bonus: free <b style="color:#ff3df0">'+({row:'Row Clear',shock:'Shockwave',freeze:'Freeze'})[it]+'</b>!</div>'}
-  save();sCollect();
+  checkAch();save();sCollect();
   show('<div class="card"><div class="clr">DAILY GIFT</div><div style="font-size:54px">🎁</div><div class="bigl gold">+'+amt+' 🪙</div><div class="tot">Day '+daily.streak+' streak. Come back tomorrow for more!</div>'+extra+'<button class="go" id="gOk">NICE</button></div>');
   $('gOk').onclick=()=>{hide();showTitle()};
 }
@@ -911,7 +1108,7 @@ cv.addEventListener('pointercancel',e=>endAim(e,false));
 // ================= STEP =================
 function step(dt){
   tNow+=dt;
-  for(const p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=260*dt;p.life-=dt}
+  for(const p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=260*dt;p.vx*=0.994;p.rot+=(p.vr||0)*dt;p.life-=dt}
   particles=particles.filter(p=>p.life>0);
   for(const f of floaters){f.y-=26*dt;f.life-=dt}
   floaters=floaters.filter(f=>f.life>0);
@@ -919,13 +1116,19 @@ function step(dt){
   for(let r=0;r<MAXGRID;r++)for(let c=0;c<COLS;c++)if(fl[r]&&fl[r][c]>0)fl[r][c]=Math.max(0,fl[r][c]-dt*6);
   shake=Math.max(0,shake-dt*20);slide=Math.max(0,slide-dt*4.5);if(boss&&boss.f>0)boss.f=Math.max(0,boss.f-dt*6);
   if(comboT>0){comboT-=dt;if(comboT<=0)combo=0}
+  for(const r of rings)r.t+=dt;rings=rings.filter(r=>r.t<r.life);
+  for(const b of beams)b.life-=dt;beams=beams.filter(b=>b.life>0);
+  for(const b of banners)b.t+=dt;banners=banners.filter(b=>b.t<1.4);
+  flash=Math.max(0,flash-dt*2.2);comboPop=Math.max(0,comboPop-dt*5);
+  if(fw>0){fw-=dt;fwT-=dt;if(fwT<=0){fwT=.11;const fx=40+Math.random()*(W-80),fy=TOPY+30+Math.random()*(H*.42),fc=FWC[Math.floor(Math.random()*FWC.length)];burst(fx,fy,fc,22,270);ring(fx,fy,fc,52,3);if(settings.sound)blip(500+Math.random()*800,.1,'sine',.025)}}
+  achT+=dt;if(achT>1){achT=0;checkAch()}
   if(state!=='run')return;
   volleyT+=dt;fireTimer-=dt;
-  while(fireQueue.length&&fireTimer<=0){spawnBall(fireQueue.shift());fireTimer+=0.075}
+  while(fireQueue.length&&fireTimer<=0){spawnBall(fireQueue.shift());fireTimer+=0.075*(1-0.1*up.rapid)}
   const spawnQ=[];
   const grav=(inter&&inter.T.id==='gravity')?520:(volleyT>9?Math.min((volleyT-9)*45,900):0);
   if(volleyT>9&&!overShown){overShown=true;floatText(W/2,H*0.5,'OVERTIME — gravity on!','#ff3df0',16)}
-  for(const b of balls){if(grav)b.vy+=grav*dt;moveBall(b,dt,spawnQ);b.trail.push([b.x,b.y]);if(b.trail.length>7)b.trail.shift()}
+  for(const b of balls){if(grav)b.vy+=grav*dt;moveBall(b,dt,spawnQ);b.trail.push([b.x,b.y]);if(b.trail.length>12)b.trail.shift()}
   for(const q of spawnQ)balls.push(q);
   balls=balls.filter(b=>!b.dead);
   if(!fireQueue.length&&balls.length===0)endVolley();
@@ -1025,14 +1228,22 @@ function draw(){
     ctx.fillText('×'+roster.length,launchX+(launchX>W-60?-20:20),launchY);
   }
   // balls
+  ctx.globalCompositeOperation='lighter';
   for(const b of balls){
-    if(b.trail.length>1){ctx.strokeStyle=b.color;ctx.lineWidth=b.r*1.1;ctx.lineCap='round';
-      for(let i=1;i<b.trail.length;i++){ctx.globalAlpha=i/b.trail.length*.3;ctx.beginPath();ctx.moveTo(b.trail[i-1][0],b.trail[i-1][1]);ctx.lineTo(b.trail[i][0],b.trail[i][1]);ctx.stroke()}ctx.globalAlpha=1}
-    ctx.fillStyle=b.color;ctx.globalAlpha=.25;ctx.beginPath();ctx.arc(b.x,b.y,b.r*1.8,0,6.283);ctx.fill();
-    ctx.globalAlpha=1;ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,6.283);ctx.fill();
+    if(b.trail.length>1){ctx.strokeStyle=b.color;ctx.lineCap='round';
+      for(let i=1;i<b.trail.length;i++){const k=i/b.trail.length;ctx.globalAlpha=k*.45;ctx.lineWidth=b.r*(0.4+k*1.0);ctx.beginPath();ctx.moveTo(b.trail[i-1][0],b.trail[i-1][1]);ctx.lineTo(b.trail[i][0],b.trail[i][1]);ctx.stroke()}ctx.globalAlpha=1}
+    ctx.fillStyle=b.color;ctx.globalAlpha=.22;ctx.beginPath();ctx.arc(b.x,b.y,b.r*2.3,0,6.283);ctx.fill();
+    ctx.globalAlpha=.5;ctx.beginPath();ctx.arc(b.x,b.y,b.r*1.4,0,6.283);ctx.fill();
   }
-  for(const p of particles){ctx.globalAlpha=clamp(p.life/p.max,0,1);ctx.fillStyle=p.color;ctx.fillRect(p.x-p.size/2,p.y-p.size/2,p.size,p.size)}
-  ctx.globalAlpha=1;
+  ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;
+  for(const b of balls){ctx.fillStyle=b.color;ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,6.283);ctx.fill();ctx.fillStyle='rgba(255,255,255,.75)';ctx.beginPath();ctx.arc(b.x-b.r*.3,b.y-b.r*.3,b.r*.38,0,6.283);ctx.fill()}
+  for(const p of particles){ctx.globalAlpha=clamp(p.life/p.max,0,1);ctx.fillStyle=p.color;
+    if(p.shard){ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.rot||0);ctx.fillRect(-p.size/2,-p.size/3,p.size,p.size*.66);ctx.restore()}
+    else ctx.fillRect(p.x-p.size/2,p.y-p.size/2,p.size,p.size)}
+  ctx.globalCompositeOperation='lighter';
+  for(const r of rings){const k=r.t/r.life,e=1-(1-k)*(1-k);ctx.globalAlpha=(1-k)*.9;ctx.strokeStyle=r.color;ctx.lineWidth=r.w*(1-k)+1;ctx.beginPath();ctx.arc(r.x,r.y,r.R*e,0,6.283);ctx.stroke()}
+  for(const bm of beams){const a=clamp(bm.life/.4,0,1);ctx.globalAlpha=a*.85;ctx.fillStyle='#b66bff';ctx.fillRect(0,bm.y-6,W,12);ctx.globalAlpha=a;ctx.fillStyle='#ffffff';ctx.fillRect(0,bm.y-1.5,W,3)}
+  ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;
   // danger glow
   if(dng){const gg=ctx.createLinearGradient(0,H-240,0,H);gg.addColorStop(0,'rgba(255,40,40,0)');gg.addColorStop(1,'rgba(255,40,40,'+(0.1+pul*0.14)+')');ctx.fillStyle=gg;ctx.fillRect(0,H-240,W,240)}
   // first-time hint
@@ -1043,7 +1254,12 @@ function draw(){
     ctx.font='700 16px '+FONT;ctx.fillStyle='#fff';ctx.shadowColor='rgba(0,0,0,.7)';ctx.shadowBlur=6;
     ctx.fillText('DRAG TO AIM · RELEASE TO FIRE',W/2,launchY-318);ctx.shadowBlur=0;ctx.globalAlpha=1;
   }
-  if(combo>=5){ctx.globalAlpha=clamp(comboT*1.5,0,1);ctx.fillStyle='#ffe53d';ctx.font='700 20px '+FONT;ctx.textAlign='right';ctx.textBaseline='top';ctx.fillText('COMBO ×'+combo,W-8,18);ctx.globalAlpha=1}
+  if(combo>=5){const tc=combo>=200?'#ff3df0':combo>=100?'#ff8a2b':combo>=50?'#ffe53d':combo>=25?'#22e5ff':'#7dff6b',sz=20+Math.min(16,combo/5)+comboPop*7;
+    ctx.globalAlpha=clamp(comboT*1.5,0,1);ctx.fillStyle=tc;ctx.font='700 '+sz+'px '+FONT;ctx.textAlign='right';ctx.textBaseline='top';ctx.shadowColor=tc;ctx.shadowBlur=10+comboPop*10;ctx.fillText('COMBO ×'+combo,W-8,18);ctx.shadowBlur=0;ctx.globalAlpha=1}
+  for(const bn of banners){const t=bn.t,a=t<1?1:clamp((1.4-t)/.4,0,1),sc2=t<.18?t/.18*1.35:t<.3?1.35-(t-.18)/.12*.35:1;
+    ctx.save();ctx.translate(W/2,H*0.27);ctx.scale(sc2,sc2);ctx.globalAlpha=a;ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.font='700 46px '+FONT;ctx.lineWidth=7;ctx.strokeStyle='rgba(0,0,0,.65)';ctx.lineJoin='round';ctx.strokeText(bn.text,0,0);ctx.shadowColor=bn.color;ctx.shadowBlur=18;ctx.fillStyle=bn.color;ctx.fillText(bn.text,0,0);ctx.shadowBlur=0;
+    ctx.font='600 16px '+FONT;ctx.fillStyle='#fff';ctx.fillText(bn.sub,0,30);ctx.restore()}
   if(freezeOn){ctx.fillStyle='#7df3ff';ctx.font='700 13px '+FONT;ctx.textAlign='left';ctx.textBaseline='top';ctx.fillText('❄ FROZEN',8,18)}
   ctx.fillStyle=RR.accent;ctx.globalAlpha=.65;ctx.font='600 10px '+FONT;ctx.textAlign='center';ctx.textBaseline='top';
   ctx.fillText(inter?('BREAK · '+inter.T.name.toUpperCase()+' · '+inter.volleys+' LEFT'):(RR.name.toUpperCase()+' · '+(((level-1)%LPR)+1)+'/'+LPR),W/2,4);ctx.globalAlpha=1;
@@ -1053,6 +1269,7 @@ function draw(){
   }
   ctx.globalAlpha=1;
   ctx.restore();
+  if(flash>0.01){ctx.globalAlpha=Math.min(.35,flash);ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);ctx.globalAlpha=1}
 }
 let lastHud='';
 function hud(){
@@ -1070,7 +1287,8 @@ let last=performance.now(),acc=0,saveT=0;const DT=1/120;
 function frame(now){
   const d=Math.min(0.1,(now-last)/1000);last=now;
   if(state==='aim'||state==='run'){stats.playSec+=d;saveT+=d;if(saveT>20){saveT=0;save()}}
-  acc+=d*(ff?2:1);
+  if(slowmo>0)slowmo-=d;
+  if(hitstop>0)hitstop-=d;else acc+=d*(ff?2:1)*(slowmo>0?0.35:1);
   let n=0;while(acc>=DT&&n<40){step(DT);acc-=DT;n++}
   if(n>=40)acc=0;
   draw();hud();
@@ -1085,7 +1303,7 @@ showTitle();
 requestAnimationFrame(frame);
 window.__cc={get state(){return state},get level(){return level},get progress(){return progress},get blocksLeft(){return blocksLeft},get roster(){return roster},get coins(){return coins},setCoins(n){coins=n},
   get grid(){return grid},get launchX(){return launchX},get MAXR(){return MAXR},get inter(){return inter},get stats(){return stats},get stars(){return stars},REALMS,
-  get boss(){return boss},hitBoss,killBoss,doRevive,doGameOver,storyFor,fire,playLevel,showMap,showTitle,startInterlude,finishInterlude,descend,setProgress(n){progress=n;save()},get interDone(){return interDone}};
+  get boss(){return boss},get ach(){return ach},setCombo(n){combo=n;comboT=1.2;comboPop=1;comboCheck()},get quests(){return quests},get up(){return up},get combo(){return combo},ACH,checkAch,qInc,qRoll,showAch,showQuests,showStats,boom,get particles(){return particles},get rings(){return rings},get slowmo(){return slowmo},get fw(){return fw},setStat(k,v){stats[k]=v},setUp(k,v){up[k]=v},hitBoss,killBoss,doRevive,doGameOver,storyFor,fire,playLevel,showMap,showTitle,startInterlude,finishInterlude,descend,setProgress(n){progress=n;save()},get interDone(){return interDone}};
 })();
 </script>
 </body>
